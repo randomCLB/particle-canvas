@@ -1,0 +1,210 @@
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>粒子画布</title>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/p5.js/1.9.0/p5.min.js"></script>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body {
+      background: #0a0a0f;
+      color: #e0e0e0;
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      padding: 20px;
+    }
+    h1 {
+      font-size: 1.5rem;
+      font-weight: 300;
+      letter-spacing: 0.1em;
+      margin-bottom: 16px;
+      color: #fff;
+    }
+    #canvas-container {
+      border-radius: 12px;
+      overflow: hidden;
+      box-shadow: 0 8px 32px rgba(0,0,0,0.4);
+    }
+    .controls {
+      margin-top: 16px;
+      display: flex;
+      gap: 10px;
+      align-items: center;
+    }
+    input {
+      background: rgba(255,255,255,0.08);
+      border: 1px solid rgba(255,255,255,0.15);
+      border-radius: 8px;
+      padding: 10px 16px;
+      color: #fff;
+      font-size: 1rem;
+      width: 220px;
+      outline: none;
+      transition: border-color 0.2s;
+    }
+    input:focus { border-color: rgba(255,255,255,0.4); }
+    button {
+      background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+      border: none;
+      border-radius: 8px;
+      padding: 10px 20px;
+      color: #fff;
+      font-size: 1rem;
+      cursor: pointer;
+      transition: opacity 0.2s;
+    }
+    button:hover { opacity: 0.85; }
+    .hint {
+      margin-top: 12px;
+      font-size: 0.8rem;
+      color: #666;
+    }
+  </style>
+</head>
+<body>
+  <h1>粒子画布</h1>
+  <div id="canvas-container"></div>
+  <div class="controls">
+    <input type="text" id="keyword" placeholder="输入关键词..." value="星空">
+    <button onclick="regenerate()">生成</button>
+  </div>
+  <p class="hint">回车或点击生成，每词都是独一无二的算法画</p>
+
+  <script>
+    let particles = [];
+    let currentHue = 0;
+    let noiseScale = 0.005;
+    let particleCount = 200;
+
+    class Particle {
+      constructor(x, y, hue) {
+        this.origin = createVector(x, y);
+        this.pos = createVector(x, y);
+        this.vel = p5.Vector.random2D().mult(random(0.5, 2.5));
+        this.acc = createVector(0, 0);
+        this.life = random(150, 300);
+        this.maxLife = this.life;
+        this.hue = hue + random(-20, 20);
+        this.size = random(2, 6);
+      }
+
+      applyForce(force) {
+        this.acc.add(force);
+      }
+
+      update() {
+        this.vel.add(this.acc);
+        this.vel.limit(3);
+        this.pos.add(this.vel);
+        this.acc.mult(0);
+        this.life--;
+
+        // noise attraction
+        let n = noise(this.pos.x * noiseScale, this.pos.y * noiseScale, frameCount * 0.005);
+        let angle = n * TWO_PI * 4;
+        let flow = p5.Vector.fromAngle(angle);
+        flow.mult(0.15);
+        this.applyForce(flow);
+      }
+
+      show() {
+        let alpha = map(this.life, 0, this.maxLife, 0, 255);
+        let brightness = map(this.life, 0, this.maxLife, 150, 255);
+        stroke(this.hue, 80, brightness, alpha * 0.6);
+        strokeWeight(this.size);
+        point(this.pos.x, this.pos.y);
+      }
+
+      isDead() {
+        return this.life <= 0;
+      }
+    }
+
+    function hashCode(str) {
+      let hash = 0;
+      for (let i = 0; i < str.length; i++) {
+        hash = ((hash << 5) - hash) + str.charCodeAt(i);
+        hash |= 0;
+      }
+      return Math.abs(hash);
+    }
+
+    function paramsFromKeyword(kw) {
+      let h = hashCode(kw);
+      currentHue = (h % 360);
+      particleCount = 100 + (h % 300);
+      noiseScale = 0.003 + (h % 50) / 10000;
+      return {
+        hue: currentHue,
+        count: particleCount,
+        noise: noiseScale
+      };
+    }
+
+    function regenerate() {
+      let kw = document.getElementById('keyword').value.trim() || '星空';
+      let p = paramsFromKeyword(kw);
+      currentHue = p.hue;
+      particleCount = p.count;
+      noiseScale = p.noise;
+      particles = [];
+      colorMode(HSB, 360, 100, 100, 255);
+    }
+
+    function setup() {
+      let canvas = createCanvas(min(windowWidth - 60, 700), min(windowHeight - 250, 500));
+      canvas.parent('canvas-container');
+      colorMode(HSB, 360, 100, 100, 255);
+      regenerate();
+
+      // enter key
+      document.getElementById('keyword').addEventListener('keypress', (e) => {
+        if (e.key === 'Enter') regenerate();
+      });
+    }
+
+    function draw() {
+      background(0, 0, 8, 25);
+
+      // emit new particles at center
+      if (frameCount % 3 === 0 && particles.length < particleCount * 2) {
+        let cx = width / 2 + random(-30, 30);
+        let cy = height / 2 + random(-30, 30);
+        particles.push(new Particle(cx, cy, currentHue));
+      }
+
+      // subtle radial pull toward center
+      let center = createVector(width / 2, height / 2);
+      for (let p of particles) {
+        let pull = p5.Vector.sub(center, p.pos);
+        pull.setMag(0.02);
+        p.applyForce(pull);
+      }
+
+      for (let i = particles.length - 1; i >= 0; i--) {
+        particles[i].update();
+        particles[i].show();
+        if (particles[i].isDead()) {
+          particles.splice(i, 1);
+        }
+      }
+
+      // gradient glow at center
+      noStroke();
+      for (let r = 120; r > 0; r -= 10) {
+        let alpha = map(r, 120, 0, 2, 0);
+        fill(currentHue, 70, 90, alpha);
+        ellipse(width / 2, height / 2, r, r);
+      }
+    }
+
+    function windowResized() {
+      resizeCanvas(min(windowWidth - 60, 700), min(windowHeight - 250, 500));
+    }
+  </script>
+</body>
+</html>
